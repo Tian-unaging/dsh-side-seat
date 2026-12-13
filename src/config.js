@@ -11,13 +11,22 @@
  *
  * schemastery 由宿主提供；万一拿不到（非标准组合），插件仍可加载，
  * 设置改由 $DSH_HOME/plugins-data/side-seat/settings.json 兜底，并在设置页说明。
+ *
+ * 0.3 适配：插件以 `link:` 挂在 profile 外时，Node 从插件真实路径往上找不到
+ * profile 的 node_modules，所以这里改用 importHost()（先正常解析，再从 profile
+ * 解析）。宿主校验 Config 用的是 Symbol.for('schemastery') 打标 + 鸭子类型，
+ * 不是 instanceof，所以 profile 里那份 peer 与宿主版本不完全一致也能用。
  */
 import { join } from 'node:path'
+import { importHostDefault } from './host-modules.js'
 import { dataDir, readJsonFile, writeJsonAtomic } from './util.js'
 
 let Schema = null
 try {
-  Schema = (await import('@deepseek-ai/schemastery')).default
+  const mod = await importHostDefault('@deepseek-ai/schemastery')
+  // 兼容 default / 命名空间两种导出形态，并确认它真的像 schemastery
+  if (mod && typeof mod.object === 'function') Schema = mod
+  else if (mod && typeof mod.default?.object === 'function') Schema = mod.default
 } catch {
   Schema = null
 }

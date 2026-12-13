@@ -149,6 +149,8 @@ var ZH = {
   "diag.version": "Harness 版本",
   "diag.bridge": "宿主通路",
   "diag.memory": "记忆存储",
+  "diag.modules": "可选依赖",
+  "diag.modulesOk": "全部可用",
   "diag.voice": "中文语音",
   "diag.ffmpeg": "ffmpeg（只有解读视频文件需要）",
   "diag.unknown": "未检测",
@@ -277,6 +279,8 @@ var EN = {
   "diag.version": "Harness version",
   "diag.bridge": "Host bridge",
   "diag.memory": "Memory storage",
+  "diag.modules": "Optional deps",
+  "diag.modulesOk": "all available",
   "diag.voice": "Chinese voice",
   "diag.ffmpeg": "ffmpeg (only for video files)",
   "diag.unknown": "not checked",
@@ -1001,6 +1005,14 @@ function DiagView(props) {
   var a = d.audio || {};
   var asr = d.asr || {};
   var sp = d.speakPath || {};
+  var mods = d.modules || {};
+  var modKeys = Object.keys(mods);
+  var missingMods = modKeys.filter(function (k) { return !mods[k] || !mods[k].ok; });
+  var modLine = modKeys.length
+    ? (missingMods.length
+      ? missingMods.map(function (k) { return "✗ " + k.replace("@deepseek-ai/", "") + "（" + ((mods[k] && mods[k].reason) || "") + "）"; }).join("；")
+      : modKeys.map(function (k) { return k.replace("@deepseek-ai/", "") + (mods[k].via === "profile" ? "（profile）" : "") + " ✓"; }).join("；"))
+    : t("diag.unknown");
   var voices = zhVoices();
   return h("div", { className: "ss-diag" },
     row("diag.capture", cap, d.capture && !d.capture.label && d.capture.attempts && d.capture.attempts.length),
@@ -1009,8 +1021,9 @@ function DiagView(props) {
     row("diag.asr", asr.ready ? (asr.engine + " ✓" + (asr.cloud ? "（云端）" : "")) : (asr.reason || "")),
     row("diag.speak", (sp.last || "—") + " · " + Object.keys(sp.status || {}).map(function (k) { return k + "：" + sp.status[k]; }).join("；")),
     row("diag.version", d.version ? d.version.message : "", d.version && d.version.ok === false),
-    row("diag.bridge", d.bridge ? d.bridge.mode + (d.bridge.reason ? "（" + d.bridge.reason + "）" : "") : ""),
-    row("diag.memory", d.memory || ""),
+    row("diag.bridge", d.bridge ? d.bridge.mode + (d.bridge.fence ? " · 围栏：" + d.bridge.fence : "") + (d.bridge.reason ? "（" + d.bridge.reason + "）" : "") : ""),
+    row("diag.memory", (d.memory || "") + (d.memoryReason ? "（" + d.memoryReason + "）" : "")),
+    row("diag.modules", modLine, missingMods.length > 0),
     row("diag.voice", voices.length ? voices.map(function (v) { return v.name; }).slice(0, 3).join("、") : t("voice.none"), !voices.length),
     row("diag.ffmpeg", d.ffmpeg ? t("diag.yes") : t("diag.no"))
   );

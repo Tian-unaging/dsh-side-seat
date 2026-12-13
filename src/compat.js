@@ -7,7 +7,12 @@
  */
 import { createRequire } from 'node:module'
 
-export const SUPPORTED_RANGE = Object.freeze({ min: '0.2.2-rc.5', maxExclusive: '0.3.0' })
+/**
+ * 支持范围（0.3 适配后）：0.2.2-rc.5 起，到 0.4 之前。
+ * 0.3 删掉了 connection.requestRejection（改用 admit）、也调整了 WebRoute 的
+ * 认证默认值 —— 所以下面所有探测都按「先认 0.3，再认 0.2」的顺序降级。
+ */
+export const SUPPORTED_RANGE = Object.freeze({ min: '0.2.2-rc.5', maxExclusive: '0.4.0' })
 export const SUPPORTED_TEXT = `>=${SUPPORTED_RANGE.min} <${SUPPORTED_RANGE.maxExclusive}`
 
 const require = createRequire(import.meta.url)
@@ -93,7 +98,7 @@ export function detectHarnessVersion() {
 export function versionStatus() {
   const version = detectHarnessVersion()
   if (!version) {
-    return { version: null, ok: null, message: `无法确认 DeepSeek Harness 版本；本插件按 ${SUPPORTED_TEXT} 开发与核对。` }
+    return { version: null, ok: null, message: `无法确认 DeepSeek Harness 版本；本插件已在 0.3.0-rc.1 实机核对，声明范围 ${SUPPORTED_TEXT}。` }
   }
   const low = compareVersions(version, SUPPORTED_RANGE.min)
   const high = compareVersions(version, SUPPORTED_RANGE.maxExclusive)
@@ -104,6 +109,6 @@ export function versionStatus() {
   return {
     version,
     ok: false,
-    message: `Harness ${version} 不在旁座声明支持的范围 ${SUPPORTED_TEXT} 内。插件会尽量运行，但请先按 docs/DETAIL.md 的 M0 清单逐条复核。`,
+    message: `Harness ${version} 不在旁座声明支持的范围 ${SUPPORTED_TEXT} 内。插件会尽量运行；设置页「状态」里能看到各条可选服务的实际降级情况。`,
   }
 }

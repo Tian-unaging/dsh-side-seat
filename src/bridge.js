@@ -52,25 +52,54 @@ function send(res, status, payload) {
   res.end(body)
 }
 
+/**
+ * 信任判断，按宿主版本逐级降级（0.3 适配）：
+ *
+ *   1. 宿主已经认证过并把 Peer 传进来 —— 最理想，直接用
+ *   2. 0.3：connection.admit(ConnectionTrustRequest) -> PeerAdmission
+ *      （0.3 用 admit 取代了 requestRejection，后者已被删除）
+ *   3. 0.2：connection.requestRejection(req)
+ *   4. 都没有：插件自己的窄规则（只认回环 Host + x-side-seat 头）
+ *
+ * 任何一级抛错都不直接拒绝，而是继续往下走，最后仍有本地规则兜底 ——
+ * 宁可让浏览器半边连上，也不要在宿主接口变动时把用户挡在门外。
+ */
 async function trust(ctx, req, peer) {
+  if (peer) return { ok: true, via: 'peer' }
   const conn = svc(ctx, 'connection')
+  let hostNote = ''
+  if (conn && typeof conn.admit === 'function') {
+    try {
+      const admission = conn.admit({
+        headers: req.headers,
+        method: req.method,
+        url: req.url,
+        socket: req.socket,
+      })
+      if (admission && admission.peer) return { ok: true, via: 'admit' }
+      // 宿主没交出 Peer 时**不在这里拒绝**：0.3 的 webServer 已经在分发前做了一次
+      // 认证（无凭据请求到不了这里），而匿名/回环部署下这里若直接拒，
+      // 用户自己的面板会被自家规则挡在门外。记下原因，交给最后那道回环规则裁决。
+      if (admission && admission.rejection) hostNote = `host-fence-${admission.rejection}`
+    } catch { /* 没有注册认证器时可能抛错：继续走下面的降级 */ }
+  }
   if (conn && typeof conn.requestRejection === 'function') {
     try {
       const rejection = await conn.requestRejection(req)
-      return rejection ? { ok: false, reason: rejection.reason || 'host-fence' } : { ok: true }
+      if (rejection) return { ok: false, reason: rejection.reason || 'host-fence', via: 'requestRejection' }
+      return { ok: true, via: 'requestRejection' }
     } catch (error) {
-      return { ok: false, reason: `trust-check-failed: ${errMsg(error)}` }
+      return { ok: false, reason: `trust-check-failed: ${errMsg(error)}`, via: 'requestRejection' }
     }
   }
-  if (peer) return { ok: true }
   const host = String(req.headers.host || '')
-  if (!LOOPBACK.test(host)) return { ok: false, reason: 'non-loopback-host' }
-  if (req.headers['x-side-seat'] !== '1') return { ok: false, reason: 'missing-header' }
+  if (!LOOPBACK.test(host)) return { ok: false, reason: hostNote || 'non-loopback-host', via: 'local' }
+  if (req.headers['x-side-seat'] !== '1') return { ok: false, reason: hostNote || 'missing-header', via: 'local' }
   const origin = req.headers.origin
   if (origin && origin !== 'null') {
-    try { if (new URL(origin).host !== host) return { ok: false, reason: 'cross-origin' } } catch { return { ok: false, reason: 'bad-origin' } }
+    try { if (new URL(origin).host !== host) return { ok: false, reason: 'cross-origin', via: 'local' } } catch { return { ok: false, reason: 'bad-origin', via: 'local' } }
   }
-  return { ok: true }
+  return { ok: true, via: 'local', note: hostNote }
 }
 
 /**
@@ -78,7 +107,7 @@ async function trust(ctx, req, peer) {
  * 返回 { mode, endpoints, reason }，写进诊断。
  */
 export function createBridge(ctx, routes) {
-  const status = { mode: 'none', endpoints: 0, reason: '' }
+  const status = { mode: 'none', endpoints: 0, reason: '', fence: '' }
   const byPath = new Map()
   for (const [key, fn] of Object.entries(routes)) {
     const [method, path] = key.split(' ')
@@ -91,6 +120,7 @@ export function createBridge(ctx, routes) {
     recordBridge(`→ ${req.method} ${path}`)
     try {
       const verdict = await trust(ctx, req, peer)
+      if (verdict.via) status.fence = verdict.via
       if (!verdict.ok) {
         recordBridge(`✗ ${req.method} ${path} 403 ${verdict.reason}`)
         send(res, 403, { ok: false, error: 'forbidden', reason: verdict.reason })

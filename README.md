@@ -20,7 +20,8 @@
 
 ## 支持范围
 
-- **DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`**（按 0.2.2-rc.5 开发与核对）。启动时检查版本，不在范围内会给出可读提示，不会崩。
+- **DeepSeek Harness `>=0.2.2-rc.5 <0.4.0`**（0.2.2-rc.5 与 **0.3.0-rc.1** 均实机核对）。启动时检查版本，不在范围内会给出可读提示，不会崩。
+- 0.3 的两个破坏性变更已适配：`connection.requestRejection` 被删除（改用 `admit`，旧的仍作降级保留）；`schemastery` 等宿主 peer 在 `link:` 安装下解析不到时，会从 profile 目录补解析（见 [FIXES.md](./FIXES.md) 13–15）。
 - **Windows + DSH Desktop / Web**。其它系统上实时陪看（A 轴）会直接禁用并说明原因；工作区工具（B 轴）照常可用。
 - Node.js 22.19+（DSH 自带）。
 - **模型必须能看图**：所选模型的 `inputModalities` 要包含 `image`。不含时设置页和面板会明确报错，不会硬跑。默认 `llm:deepseek-flash`，可在设置里改。
@@ -42,7 +43,7 @@
 
    **PowerShell**
    ```powershell
-   Get-FileHash .\dsh-side-seat-1.0.21.tgz -Algorithm SHA256
+   Get-FileHash .\dsh-side-seat-1.1.0.tgz -Algorithm SHA256
    ```
    **macOS / Linux**
    ```bash
@@ -52,7 +53,7 @@
 3. 安装：
 
    ```
-   dsh plugin --profile <你的 profile> add ./dsh-side-seat-1.0.21.tgz
+   dsh plugin --profile <你的 profile> add ./dsh-side-seat-1.1.0.tgz
    ```
 
    或者用 DSH 的 **Plugins → Add plugin** 选中这个 `.tgz`。

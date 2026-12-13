@@ -18,6 +18,7 @@ import { createBridge } from './src/bridge.js'
 import { createCapture } from './src/capture/index.js'
 import { platformStatus, svc, versionStatus, SUPPORTED_TEXT } from './src/compat.js'
 import { Config as ConfigSchema, DEFAULTS, readConfig, schemaAvailable, writeFallbackSettings } from './src/config.js'
+import { hostModulesReport } from './src/host-modules.js'
 import { findBinary, killAllChildren, liveChildCount, resetBinaryCache } from './src/media.js'
 import { createMemory } from './src/memory.js'
 import { createObserver } from './src/observer.js'
@@ -104,6 +105,14 @@ export async function apply(ctx, config) {
       ffprobe: Boolean(findBinary('ffprobe')),
       bridge,
       memory: memory.backend,
+      memoryReason: memory.backendReason,
+      // 换 DSH 版本后先看这一条：哪个可选依赖断了，一眼能看出来。
+      // 'host' = 走 importHost()（找不到会从 profile 补），'self' = 只做普通 import。
+      modules: hostModulesReport({
+        '@deepseek-ai/schemastery': 'host',
+        '@deepseek-ai/dsh-storage-domain': 'self',
+        'zod': 'self',
+      }),
       persona: sessions.personaMode,
       session: { id: sessions.sessionId, lastError: sessions.lastError },
       speakPath: { last: speaker.lastPath, status: speaker.pathStatus, setting: cfg.speakPath },

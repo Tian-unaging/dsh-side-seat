@@ -165,7 +165,14 @@ function openFileBackend() {
 
 export async function createMemory(ctx) {
   let kv = null
-  try { kv = await openDomainBackend(ctx) } catch (error) { log(`storage domain 不可用：${errMsg(error)}`) }
+  let backendReason = ''
+  try {
+    kv = await openDomainBackend(ctx)
+    if (!kv) backendReason = '宿主 storageDomain 不可用，或 @deepseek-ai/dsh-storage-domain / zod 解析不到'
+  } catch (error) {
+    backendReason = errMsg(error)
+    log(`storage domain 不可用：${backendReason}`)
+  }
   if (!kv) kv = openFileBackend()
   log(`记忆存储：${kv.kind}`)
 
@@ -184,6 +191,8 @@ export async function createMemory(ctx) {
 
   const api = {
     get backend() { return kv.kind },
+    /** 为什么没走 storage domain：诊断与设置页都靠它解释「记忆为什么是文件」。 */
+    get backendReason() { return backendReason },
     taste,
     bond,
     ledger,

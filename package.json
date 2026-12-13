@@ -1,6 +1,6 @@
 {
   "name": "dsh-side-seat",
-  "version": "1.0.21",
+  "version": "1.1.0",
   "description": "旁座 SideSeat：一个能看着你的屏幕、陪你一起看、也能被你叫去看看东西的 DeepSeek Harness 智能体插件。",
   "keywords": [
     "dsh-plugin",
@@ -43,6 +43,7 @@
     "overlay",
     "cordis.patch.yml",
     "README.md",
+    "CHANGELOG.md",
     "SECURITY.md",
     "FIXES.md",
     "LICENSE"
@@ -63,7 +64,7 @@
     }
   },
   "dshCompat": {
-    "harness": ">=0.2.2-rc.5 <0.3.0",
+    "harness": ">=0.2.2-rc.5 <0.4.0",
     "platform": "win32",
     "node": ">=22.19.0"
   },
@@ -72,7 +73,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.3.0"
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.4.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/schemastery": { "optional": true },

@@ -243,3 +243,67 @@ resume failed: stored log is corrupt: SessionFormatError:
 | 安全 | 无授权请求 `/api/side-seat/*` → 403 `host-fence` ✅；截屏进程用完即回收 ✅ |
 
 
+
+
+---
+
+## 19 · DSH 0.3.0-rc.1 适配（1.1.0）
+
+0.3 的官方迁移说明里有两条直接打到旁座身上：
+
+> Connection removes … `requestRejection` … Use `admit` instead of `requestRejection`.
+
+### 19.1 `connection.requestRejection` 已不存在
+
+`src/bridge.js` 原来探测 `conn.requestRejection`，0.3 里这个成员没了，于是**每次都静默走插件自己的回环规则** ——
+能跑，但围栏不再是宿主那道。改成逐级降级链：
+
+1. 宿主已认证并传进来的 `peer` → 直接用；
+2. `connection.admit(ConnectionTrustRequest) → PeerAdmission`（0.3 的正解：`{peer}` 或 `{rejection}`）；
+3. `connection.requestRejection(req)`（0.2 保留，向后兼容）；
+4. 都没有时退回插件自己的窄规则（回环 Host + `x-side-seat: 1`）。
+
+每一级抛错都不直接拒绝，而是继续往下走 —— 宿主接口再变，也不至于把浏览器半边挡在门外。
+实际用的是哪一级会写进诊断（`bridge.fence`：`peer` / `admit` / `requestRejection` / `local`）。
+
+顺带确认：0.3 的 `WebRoute` 只多了可选的 `auth?: WebAuthenticationRule`，`{ kind, path, handler }`
+仍然合法，21/21 条路由照旧注册成功；未带凭据的请求由宿主直接 401，插件自己那条回环规则成了第二道门。
+
+### 19.2 `link:` 安装下宿主 peer 解析不到 → 设置只能走兜底
+
+插件以 `link:` 挂在工作区时，Node 从**插件真实路径**往上找 `node_modules`，走不到 profile，
+所以 `@deepseek-ai/schemastery` 直接 import 失败 → `Config` 变成 `null` → 设置退回
+`plugins-data/side-seat/settings.json`，设置页显示「兜底」提示。
+
+新增 `src/host-modules.js`：先正常 `import()`，失败再从每个 `profiles/*/package.json` 解析一次。
+只在**可选依赖**上用，拿不到照旧返回 `null` 走兜底，不崩。
+
+之所以敢用 profile 里那份（本机 3.18.5，宿主内置 3.20.0）：宿主校验 Config 用的是
+`Symbol.for('schemastery')` 打标 + `type`/`meta` 鸭子类型，**不是 `instanceof`**（已在 0.3 主机内核对），
+跨版本构建出来的 schema 依然被接受。实机结果：Config 状态从「无 schema」变成 `schema`，15 个字段全部投影（含 `volatile`）。
+
+### 19.3 诊断自解释
+
+设置页「状态」新增两项，换 DSH 版本后不用猜：
+
+- **可选依赖**：`schemastery（profile）✓` / `✗ dsh-storage-domain（插件自身解析不到…）`；
+- **记忆存储**：`file（宿主 storageDomain 不可用，或 @deepseek-ai/dsh-storage-domain / zod 解析不到）`。
+
+`@deepseek-ai/dsh-storage-domain` 与 `zod` 没有改成从 profile 补解析 —— profile 里那份指向一份
+**旧版本应用解包目录**，用它开 domain 有把记忆写成另一种布局的风险；记忆继续用文件后端（功能完整、跨重启保留）。
+
+### 验证结果（0.3.0-rc.1 / Windows）
+
+| 项 | 结果 |
+|---|---|
+| `node test/selfcheck.mjs` | **57 passed, 0 failed** |
+| 安装 / Config | 重新加载 `applied`；Config 状态 `schema`，15 字段齐全 |
+| 4 个工具 | ✅ 在运行时工具表；`profile` 读写、`look file` 实际读出图片内容 |
+| 客户端 | 6 个插槽 active，`GET state` 持续 200，无 403 / 500 |
+| 路由 | 21/21；未带凭据 → 401（宿主认证） |
+| 崩溃 | 启动后无新的 host 崩溃日志 |
+
+## 20 · 版本声明放宽到 0.4
+
+`dshCompat.harness` 与 peer `@deepseek-ai/dsh-tools` 从 `>=0.2.2-rc.5 <0.3.0` 放宽为
+`>=0.2.2-rc.5 <0.4.0` —— 0.2 与 0.3 的差异全部由上面的降级链吸收，不再需要把新版本挡在门外。
