@@ -18,6 +18,15 @@ import { appendLog, dataDir, errMsg } from './util.js'
 
 const PKG_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
+/**
+ * PowerShell 5.1 的 `Set-Content -Encoding UTF8` / [Encoding]::UTF8 会写 UTF-8 BOM，
+ * 而 JSON.parse 见到 BOM 直接抛错 —— 于是窗口明明开着，宿主却读不到 window.json /
+ * alive.json / pids.json（诊断里那句「6 秒内没写出 window.json」就是这么来的假警报，
+ * 顺带还导致弹窗不会被复用、残留实例也清理不掉）。读之前统一剥掉；
+ * overlay.ps1 那边也改成写无 BOM，两边都不再靠运气。
+ */
+const stripBom = (text) => (typeof text === 'string' && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+
 export function createOverlay() {
   const dir = join(dataDir(), 'overlay')
   const linesFile = join(dir, 'lines.json')
@@ -45,7 +54,7 @@ export function createOverlay() {
   function readAlive() {
     try {
       if (!existsSync(aliveFile)) return null
-      const raw = readFileSync(aliveFile, 'utf8').trim()
+      const raw = stripBom(readFileSync(aliveFile, 'utf8')).trim()
       if (!raw) return null
       if (raw.startsWith('{')) return JSON.parse(raw)
       const t = Number(raw)
@@ -59,7 +68,7 @@ export function createOverlay() {
   function readWindow() {
     try {
       if (!existsSync(windowFile)) return null
-      return JSON.parse(readFileSync(windowFile, 'utf8'))
+      return JSON.parse(stripBom(readFileSync(windowFile, 'utf8')))
     } catch {
       return null
     }
@@ -106,7 +115,7 @@ export function createOverlay() {
     try {
       const pidsFile = join(dir, 'pids.json')
       if (existsSync(pidsFile)) {
-        const list = JSON.parse(readFileSync(pidsFile, 'utf8'))
+        const list = JSON.parse(stripBom(readFileSync(pidsFile, 'utf8')))
         for (const pid of Array.isArray(list) ? list : [list]) {
           const n = Number(pid)
           if (!Number.isFinite(n) || n <= 0) continue
@@ -194,12 +203,12 @@ export function createOverlay() {
   function drain() {
     try {
       if (!existsSync(inboxFile)) return []
-      const raw = readFileSync(inboxFile, 'utf8')
+      const raw = stripBom(readFileSync(inboxFile, 'utf8'))
       if (!raw.trim()) return []
       writeFileSync(inboxFile, '', 'utf8')
       return raw
         .split('\n')
-        .map((s) => s.trim())
+        .map((s) => stripBom(s.trim()))
         .filter(Boolean)
         .map((s) => { try { return JSON.parse(s) } catch { return null } })
         .filter(Boolean)

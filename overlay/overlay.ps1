@@ -23,6 +23,19 @@ $inboxFile = Join-Path $DataDir 'inbox.jsonl'
 $aliveFile = Join-Path $DataDir 'alive.json'
 $pidsFile = Join-Path $DataDir 'pids.json'
 
+# 写 JSON 一律无 BOM：PS 5.1 的 Set-Content -Encoding UTF8（以及 [Encoding]::UTF8）会写 BOM，
+# 而宿主（Node）用 JSON.parse 读这些文件，见到 BOM 直接抛错 ——
+# 于是窗口明明开着，宿主读不到 window.json / alive.json / pids.json。
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Write-JsonNoBom([string]$Path, [string]$Text) {
+  [System.IO.File]::WriteAllText($Path, $Text, $Utf8NoBom)
+}
+
+function Append-TextNoBom([string]$Path, [string]$Text) {
+  [System.IO.File]::AppendAllText($Path, $Text, $Utf8NoBom)
+}
+
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
@@ -141,11 +154,11 @@ function Send-Input {
   try {
     [System.IO.File]::AppendAllText((Join-Path $DataDir 'send.log'),
       ("t={0} len={1} text={2}`n" -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), [string]$text.Length, $text),
-      [System.Text.Encoding]::UTF8)
+      $Utf8NoBom)
   } catch { }
   if ([string]::IsNullOrWhiteSpace($text)) { return }
   $obj = @{ t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); text = $text } | ConvertTo-Json -Compress
-  try { [System.IO.File]::AppendAllText($inboxFile, $obj + "`n", [System.Text.Encoding]::UTF8) } catch { }
+  try { [System.IO.File]::AppendAllText($inboxFile, $obj + "`n", $Utf8NoBom) } catch { }
   $inputBox.Text = ''
 }
 
@@ -220,7 +233,7 @@ function Render-Messages($items) {
       $dump += @{ role = $r; text = [string]$m.text }
     }
     $snap = @{ children = $msgs.Children.Count; items = $dump; at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
-    ($snap | ConvertTo-Json -Depth 6 -Compress) | Set-Content -Path (Join-Path $DataDir 'render.json') -Encoding UTF8
+    Write-JsonNoBom (Join-Path $DataDir 'render.json') ($snap | ConvertTo-Json -Depth 6 -Compress)
   } catch { }
 }
 
@@ -248,7 +261,7 @@ $timer.Add_Tick({
       }
     }
     $hb = @{ t = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); pid = $PID } | ConvertTo-Json -Compress
-    [System.IO.File]::WriteAllText($aliveFile, $hb, [System.Text.Encoding]::UTF8)
+    Write-JsonNoBom $aliveFile $hb
   } catch { }
 })
 $timer.Start()
@@ -260,7 +273,7 @@ $win.Add_Closed({
   try {
     if (Test-Path $pidsFile) {
       $mine = @(Get-Content $pidsFile -Raw | ConvertFrom-Json | Where-Object { [int]$_ -ne $PID })
-      if ($mine.Count) { $mine | ConvertTo-Json -Compress | Set-Content $pidsFile -Encoding UTF8 }
+      if ($mine.Count) { Write-JsonNoBom $pidsFile ($mine | ConvertTo-Json -Compress) }
       else { Remove-Item -Force $pidsFile -ErrorAction SilentlyContinue }
     }
   } catch { }
@@ -308,7 +321,7 @@ $win.Add_ContentRendered({
     } catch { }
   } catch { }
   try {
-    $info | ConvertTo-Json -Compress | Set-Content -Path (Join-Path $DataDir 'window.json') -Encoding UTF8
+    Write-JsonNoBom (Join-Path $DataDir 'window.json') ($info | ConvertTo-Json -Compress)
   } catch { }
 })
 
@@ -319,7 +332,7 @@ try {
   $list = @()
   if (Test-Path $pidsFile) { $list = @(Get-Content $pidsFile -Raw | ConvertFrom-Json) }
   $list = @(@($list | ForEach-Object { [int]$_ }) + $PID | Select-Object -Unique)
-  $list | ConvertTo-Json -Compress | Set-Content $pidsFile -Encoding UTF8
+  Write-JsonNoBom $pidsFile ($list | ConvertTo-Json -Compress)
 } catch { }
 
 [void]$win.ShowDialog()

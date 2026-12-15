@@ -1,1 +1,1 @@
-be6ff35c5d78e14f56f14643d323c10361d746daeec78cf3b7155bcc4eb1c955  dsh-side-seat-1.1.0.tgz
+15dca035db6a67df7be7eb90f8906c940f3564c89ec8791c7af56b572587d4d4  dsh-side-seat-1.1.1.tgz

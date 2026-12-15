@@ -307,3 +307,35 @@ resume failed: stored log is corrupt: SessionFormatError:
 
 `dshCompat.harness` 与 peer `@deepseek-ai/dsh-tools` 从 `>=0.2.2-rc.5 <0.3.0` 放宽为
 `>=0.2.2-rc.5 <0.4.0` —— 0.2 与 0.3 的差异全部由上面的降级链吸收，不再需要把新版本挡在门外。
+
+
+## 21 · 弹窗健康检查「6 秒内没写出 window.json」是误报（PS 5.1 写 JSON 带 BOM）
+
+现象：窗口明明开在屏幕右下角、能对话，`overlay.log` 里却每次都记一条
+`warn: 窗口已启动但 6 秒内没写出 window.json（脚本可能在启动阶段出错了）`。
+
+根因：`overlay.ps1` 用 `Set-Content -Encoding UTF8` 和 `[System.Text.Encoding]::UTF8` 写
+`window.json` / `alive.json` / `pids.json` / `render.json`，而 **PowerShell 5.1 的 UTF8 会写 BOM**；
+宿主侧（Node）`JSON.parse` 见到 BOM 直接抛错，被 `try/catch` 吞掉返回 `null`。实测文件头就是 `EF BB BF`。
+
+连带影响（都是静默的）：
+- `verify()` 永远读不到 `window.json` → 每条假警报；
+- `readAlive()` 读不到心跳 → `open()` 判定「没有活着的窗口」，**不复用**，重复点击会再起一个进程；
+- `pids.json` 读不到 → 残留实例清理不生效，窗口可能叠加。
+
+修复：
+- `src/overlay.js`：所有读 JSON 的地方先 `stripBom()`（兼容已经写坏的旧文件）；
+- `overlay/overlay.ps1`：改用 `UTF8Encoding($false)` + `Write-JsonNoBom` / `Append-TextNoBom`，新文件不再带 BOM。
+- 脚本仍保持 UTF-8 **with BOM** 保存（PS 5.1 需要 BOM 才能正确解析中文）。
+
+验证：`overlay.ps1` 语法解析通过（2070 tokens）；`overlay.js` 可 import；
+宿主侧读旧 BOM 文件已不再抛错（`readWindow`/`readAlive` 恢复）。
+
+
+## 22 · peerDependencies 的预发布版本声明（上架前修）
+
+范围 `>=0.2.2-rc.5 <0.4.0` 在 node-semver 下**匹配不到** `0.3.0-rc.1` / `0.3.0-rc.2`：
+预发布版本只有在范围里存在同 `major.minor.patch` 元组且带预发布标签的比较符时才会被放行。
+peer 标了 optional，所以宿主没拦；但市场按 peer 判断兼容性时会显示不匹配。
+改为 `>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`，并同时写进
+`engines.dsh`、`dshCompat.harness`、peer `@deepseek-ai/dsh-tools`。
